@@ -180,6 +180,9 @@ export default function QuizStudioPage() {
   const [publishedCount, setPublishedCount] = useState<number | null>(null)
   // 불러온 시점의 빈칸 문항 키 — 빈칸 길이 규칙 도입 전 문항은 그대로 저장/배포할 수 있게 한다
   const [legacyBlanks, setLegacyBlanks] = useState<Set<string>>(new Set())
+  // 불러온 시점에 있던 모드 — 한 모드의 문항을 전부 지우고 저장하면 그 모드도 문서에서 지워야 한다
+  //   (남은 문항의 모드만 쓰면 지운 모드가 그대로 남아 다시 불러올 때 '복구'된다)
+  const [loadedModes, setLoadedModes] = useState<GameMode[]>([])
 
   // 카드에 보일 퀴즈 제목 — 팟캐스트는 'Podcast_초급_제목' 으로 붙는다
   const [cardInfo, setCardInfo] = useState<QuizCardInfo | null>(null)
@@ -206,6 +209,7 @@ export default function QuizStudioPage() {
         setItems(seed)
         setSelected(new Set())
         setLegacyBlanks(new Set([...seed, ...(published || [])].map(blankKey)))
+        setLoadedModes([...new Set(seed.map(itemMode))])
         setPublishedCount(published ? published.length : 0)
         // 속도 select 를 기존 B·I 문항의 대표 속도(최빈값)와 동기화
         const nonA = seed.filter((q) => itemMode(q) !== 'A')
@@ -426,10 +430,12 @@ export default function QuizStudioPage() {
         return
       }
       const presentModes = [...new Set(items.map(itemMode))] as GameMode[]
+      // 문서에 쓸 모드 = 지금 남은 모드 + 불러올 때 있던 모드 (전부 지운 모드도 비워서 저장)
+      const writeModes = [...new Set([...presentModes, ...loadedModes])] as GameMode[]
       setBusy(mode)
       try {
         if (mode === 'unpublish') {
-          await unpublishModeItems(videoId, presentModes)
+          await unpublishModeItems(videoId, writeModes)
           setPublishedCount(0)
           say('ok', '배포가 취소되었습니다.')
         } else {
@@ -438,7 +444,8 @@ export default function QuizStudioPage() {
             const r = normalizeExplanation(q.explanation)
             return r.ok ? { ...q, explanation: r.value } : q
           })
-          await saveModeItems(videoId, presentModes, normalizedItems, mode === 'publish')
+          await saveModeItems(videoId, writeModes, normalizedItems, mode === 'publish')
+          setLoadedModes(presentModes)
           if (mode === 'publish') {
             setPublishedCount(items.length)
             const done = `🎉 배포 완료! /kpop-quiz/${videoId} 에서 ${presentModes.join('/')} 모드가 보입니다.`
@@ -460,7 +467,7 @@ export default function QuizStudioPage() {
         setBusy('')
       }
     },
-    [videoId, items, problems, translateExplanations],
+    [videoId, items, loadedModes, problems, translateExplanations],
   )
 
   if (!isAdmin) {
